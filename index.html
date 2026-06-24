@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Provenance match — embedding similarity workbench</title>
+<style>
+  :root{
+    --ink:#14161d; --panel:#1b1e27; --panel2:#222633; --line:#2e3342;
+    --text:#e8e4d8; --muted:#9a9686; --faint:#6c6a5f;
+    --violet:#7f77dd; --violet-soft:#534ab7; --teal:#1d9e75; --coral:#d85a30;
+    --mono:ui-monospace,"JetBrains Mono","SFMono-Regular",Menlo,Consolas,monospace;
+    --sans:"Inter",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--ink); color:var(--text); font-family:var(--sans);
+    line-height:1.55; padding:32px 20px 64px; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:920px; margin:0 auto}
+  header{display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-bottom:8px}
+  h1{font-size:23px; font-weight:600; letter-spacing:-.01em; margin:0}
+  .sub{color:var(--muted); font-size:14px; margin:4px 0 0; max-width:560px}
+  .status{font-family:var(--mono); font-size:12px; padding:6px 12px; border:1px solid var(--line);
+    border-radius:999px; color:var(--muted); white-space:nowrap; display:flex; align-items:center; gap:8px}
+  .dot{width:7px; height:7px; border-radius:50%; background:var(--faint)}
+  .dot.on{background:var(--teal)} .dot.err{background:var(--coral)}
+
+  .slots{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:28px 0 8px}
+  @media(max-width:620px){.slots{grid-template-columns:1fr}}
+  .slot{border:1px dashed var(--line); border-radius:12px; background:var(--panel);
+    aspect-ratio:4/3; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    cursor:pointer; position:relative; overflow:hidden; transition:border-color .15s, background .15s}
+  .slot:hover{border-color:var(--violet-soft)}
+  .slot.drag{border-color:var(--violet); background:var(--panel2)}
+  .slot img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover}
+  .slot .tag{position:absolute; top:10px; left:10px; font-family:var(--mono); font-size:11px;
+    background:rgba(20,22,29,.78); border:1px solid var(--line); padding:3px 8px; border-radius:6px; z-index:2}
+  .slot .ph{color:var(--muted); font-size:13px; text-align:center; padding:0 16px}
+  .slot .ph b{display:block; color:var(--text); font-size:14px; font-weight:500; margin-bottom:3px}
+  .hint{color:var(--faint); font-size:12.5px; margin:6px 2px 0}
+
+  .result{margin-top:30px; border:1px solid var(--line); border-radius:14px; background:var(--panel);
+    padding:22px; display:none}
+  .result.show{display:block}
+  .verdict{display:flex; align-items:center; gap:22px; flex-wrap:wrap}
+  .dial{flex:0 0 auto}
+  .vtext{flex:1 1 240px; min-width:220px}
+  .vlabel{font-size:19px; font-weight:600; margin:0 0 2px}
+  .vsub{color:var(--muted); font-size:13.5px; margin:0}
+  .score{font-family:var(--mono); font-size:13px; color:var(--muted); margin-top:10px}
+  .score b{color:var(--text); font-weight:500}
+
+  .thresh{display:flex; align-items:center; gap:12px; margin-top:18px; padding-top:16px; border-top:1px solid var(--line)}
+  .thresh label{font-size:13px; color:var(--muted); white-space:nowrap}
+  .thresh input[type=range]{flex:1; accent-color:var(--violet)}
+  .thresh .tv{font-family:var(--mono); font-size:13px; min-width:42px; text-align:right; color:var(--text)}
+
+  .work{margin-top:18px}
+  .work h2{font-size:14px; font-weight:600; margin:0 0 4px; letter-spacing:.01em}
+  .work p.note{color:var(--muted); font-size:12.5px; margin:0 0 14px}
+  .vrow{margin-bottom:14px}
+  .vrow .cap{font-family:var(--mono); font-size:11.5px; color:var(--muted); margin-bottom:5px; display:flex; justify-content:space-between}
+  .strip{display:flex; gap:1px; height:34px; border-radius:5px; overflow:hidden}
+  .strip span{flex:1; min-width:0}
+  .formula{font-family:var(--mono); font-size:13px; background:var(--panel2); border:1px solid var(--line);
+    border-radius:8px; padding:13px 14px; margin-top:6px; line-height:1.7; overflow-x:auto}
+  .formula .hl{color:var(--violet)} .formula .res{color:var(--teal)}
+
+  .legend{display:flex; gap:16px; flex-wrap:wrap; font-size:11.5px; color:var(--muted); margin-top:10px; font-family:var(--mono)}
+  .legend i{display:inline-block; width:11px; height:11px; border-radius:2px; vertical-align:-1px; margin-right:5px}
+  .blocks{display:flex; gap:1px; margin-top:8px; font-family:var(--mono); font-size:10px; color:var(--faint)}
+  .blocks span{text-align:center; border-top:1px solid var(--line); padding-top:3px}
+
+  .flowmap{margin-top:30px; border:1px solid var(--line); border-radius:12px; padding:16px 18px; background:var(--panel)}
+  .flowmap h2{font-size:13px; font-weight:600; margin:0 0 10px; color:var(--muted); letter-spacing:.04em; text-transform:uppercase}
+  .chain{display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-family:var(--mono); font-size:12px}
+  .chain .node{border:1px solid var(--line); border-radius:7px; padding:6px 10px; background:var(--panel2)}
+  .chain .node.act{border-color:var(--violet-soft); color:var(--text)}
+  .chain .arr{color:var(--faint)}
+
+  .errbox{margin-top:20px; border:1px solid var(--coral); border-radius:10px; padding:14px 16px;
+    background:rgba(216,90,48,.08); font-size:13.5px; display:none}
+  .errbox.show{display:block}
+  .errbox b{color:var(--coral)}
+  code{font-family:var(--mono); font-size:12px; background:var(--panel2); padding:1px 5px; border-radius:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Provenance match</h1>
+      <p class="sub">Drop in two photographs. Each becomes a feature vector; the cosine angle between them decides whether they depict the same work — even shot from a different angle. Runs entirely in your browser, no download.</p>
+    </div>
+    <div class="status" id="status"><span class="dot on" id="sdot"></span><span id="stxt">ready</span></div>
+  </header>
+
+  <div class="slots">
+    <div class="slot" id="slotA" data-key="A">
+      <span class="tag">image A · reference</span>
+      <div class="ph"><b>Choose or drop a photo</b>the known piece</div>
+      <input type="file" accept="image/*" hidden>
+    </div>
+    <div class="slot" id="slotB" data-key="B">
+      <span class="tag">image B · query</span>
+      <div class="ph"><b>Choose or drop a photo</b>same piece, new angle</div>
+      <input type="file" accept="image/*" hidden>
+    </div>
+  </div>
+  <p class="hint">Tip: load two angles of one object, then swap B for an unrelated image and watch the score collapse — that contrast is the whole point of the threshold.</p>
+
+  <div class="errbox" id="errbox"></div>
+
+  <div class="result" id="result">
+    <div class="verdict">
+      <div class="dial">
+        <svg width="120" height="120" viewBox="0 0 120 120" id="dialSvg" aria-hidden="true">
+          <circle cx="60" cy="60" r="50" fill="none" stroke="#2e3342" stroke-width="10"/>
+          <circle id="dialArc" cx="60" cy="60" r="50" fill="none" stroke="#7f77dd" stroke-width="10"
+            stroke-linecap="round" stroke-dasharray="314" stroke-dashoffset="314"
+            transform="rotate(-90 60 60)"/>
+          <text id="dialNum" x="60" y="58" text-anchor="middle" font-family="monospace" font-size="24" fill="#e8e4d8">—</text>
+          <text x="60" y="76" text-anchor="middle" font-family="monospace" font-size="10" fill="#9a9686">cosine</text>
+        </svg>
+      </div>
+      <div class="vtext">
+        <p class="vlabel" id="vlabel">—</p>
+        <p class="vsub" id="vsub">Add both images to compare.</p>
+        <p class="score" id="scoreline"></p>
+      </div>
+    </div>
+
+    <div class="thresh">
+      <label for="thr">decision threshold</label>
+      <input type="range" id="thr" min="0" max="1" step="0.01" value="0.70">
+      <span class="tv" id="thrv">0.70</span>
+    </div>
+
+    <div class="work">
+      <h2>The work behind the score</h2>
+      <p class="note">Each bar is one dimension of the descriptor. Cosine similarity is the sum of the two L2-normalized vectors multiplied element by element — the bottom strip is that product, and its total <em>is</em> the cosine.</p>
+
+      <div class="vrow">
+        <div class="cap"><span>A — normalized descriptor</span><span id="capA"></span></div>
+        <div class="strip" id="stripA"></div>
+      </div>
+      <div class="vrow">
+        <div class="cap"><span>B — normalized descriptor</span><span id="capB"></span></div>
+        <div class="strip" id="stripB"></div>
+      </div>
+      <div class="vrow">
+        <div class="cap"><span>Â<sub>i</sub> · B̂<sub>i</sub> — agreement per dimension</span><span id="capP"></span></div>
+        <div class="strip" id="stripP"></div>
+        <div class="blocks" id="blocks"></div>
+      </div>
+
+      <div class="formula" id="formula"></div>
+      <div class="legend">
+        <span><i style="background:#7f77dd"></i>descriptor magnitude</span>
+        <span><i style="background:#1d9e75"></i>dimensions that agree (push score up)</span>
+        <span><i style="background:#222633"></i>dimensions that don't</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="flowmap">
+    <h2>where this sits in the DPA flow</h2>
+    <div class="chain">
+      <span class="node act">embed A,B</span><span class="arr">→</span>
+      <span class="node act">L2 normalize</span><span class="arr">→</span>
+      <span class="node act">cosine</span><span class="arr">→</span>
+      <span class="node" id="gateNode">similar record found?</span>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---- descriptor layout (all offline, computed on a canvas) ----
+const HUE=24, SAT=8, VAL=8, ORI=18, GRID=2;            // grid -> GRID*GRID*3 = 12
+const BLOCKS = [
+  {name:'hue',  len:HUE},
+  {name:'sat',  len:SAT},
+  {name:'val',  len:VAL},
+  {name:'edges',len:ORI},
+  {name:'layout',len:GRID*GRID*3},
+];
+const DIM = BLOCKS.reduce((s,b)=>s+b.len,0);
+
+const emb = { A:null, B:null };
+const $ = id => document.getElementById(id);
+
+function setStatus(state,text){ $('sdot').className='dot'+(state?' '+state:''); $('stxt').textContent=text; }
+
+function fileToImage(file){
+  return new Promise((res,rej)=>{
+    const reader=new FileReader();
+    reader.onerror=()=>rej(new Error('could not read file'));
+    reader.onload=()=>{
+      const img=new Image();
+      img.onload=()=>res(img);
+      img.onerror=()=>rej(new Error('could not decode image (try a standard JPG/PNG, or open this file locally)'));
+      img.src=reader.result;            // base64 data URL — loads inside sandboxed frames
+    };
+    reader.readAsDataURL(file);          // robust where blob: URLs are blocked
+  });
+}
+
+function l2(a){ let s=0; for(let i=0;i<a.length;i++) s+=a[i]*a[i]; const n=Math.sqrt(s)||1;
+  const o=new Float32Array(a.length); for(let i=0;i<a.length;i++) o[i]=a[i]/n; return o; }
+
+// compute a ~70-d color+edge descriptor; each block L2-normalized so all weigh equally
+function descriptor(img){
+  const S=128;
+  const cv=document.createElement('canvas'); cv.width=S; cv.height=S;
+  const ctx=cv.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(img,0,0,S,S);
+  const d=ctx.getImageData(0,0,S,S).data;
+
+  const hue=new Float32Array(HUE), sat=new Float32Array(SAT), val=new Float32Array(VAL);
+  const gray=new Float32Array(S*S);
+  const half=S/2;
+  const gacc=new Float32Array(GRID*GRID*3), gcnt=new Float32Array(GRID*GRID);
+
+  for(let p=0;p<S*S;p++){
+    const i=p*4, r=d[i]/255, g=d[i+1]/255, b=d[i+2]/255;
+    const mx=Math.max(r,g,b), mn=Math.min(r,g,b), c=mx-mn;
+    let h=0;
+    if(c>0){
+      if(mx===r) h=((g-b)/c)%6; else if(mx===g) h=(b-r)/c+2; else h=(r-g)/c+4;
+      h*=60; if(h<0)h+=360;
+    }
+    const v=mx, s=mx>0?c/mx:0;
+    hue[Math.min(HUE-1,(h/360*HUE)|0)] += s*v;
+    sat[Math.min(SAT-1,(s*SAT)|0)] += 1;
+    val[Math.min(VAL-1,(v*VAL)|0)] += 1;
+    gray[p]=0.299*r+0.587*g+0.114*b;
+    const x=p%S, y=(p/S)|0, cx=x<half?0:1, cy=y<half?0:1, ci=cy*GRID+cx;
+    gacc[ci*3]+=r; gacc[ci*3+1]+=g; gacc[ci*3+2]+=b; gcnt[ci]++;
+  }
+
+  const ori=new Float32Array(ORI);
+  for(let y=1;y<S-1;y++) for(let x=1;x<S-1;x++){
+    const gx=gray[y*S+x+1]-gray[y*S+x-1];
+    const gy=gray[(y+1)*S+x]-gray[(y-1)*S+x];
+    const mag=Math.hypot(gx,gy); if(mag<1e-4) continue;
+    let a=Math.atan2(gy,gx)*180/Math.PI; if(a<0)a+=180; if(a>=180)a-=180;
+    ori[Math.min(ORI-1,(a/180*ORI)|0)] += mag;
+  }
+
+  const grid=new Float32Array(GRID*GRID*3);
+  for(let c=0;c<GRID*GRID;c++){ const n=gcnt[c]||1;
+    grid[c*3]=gacc[c*3]/n; grid[c*3+1]=gacc[c*3+1]/n; grid[c*3+2]=gacc[c*3+2]/n; }
+
+  // L2-normalize each block, then concatenate
+  const parts=[l2(hue),l2(sat),l2(val),l2(ori),l2(grid)];
+  const out=new Float32Array(DIM); let o=0;
+  for(const part of parts){ out.set(part,o); o+=part.length; }
+  return out;
+}
+
+function cosine(a,b){ const na=l2(a), nb=l2(b); let dot=0; for(let i=0;i<na.length;i++) dot+=na[i]*nb[i]; return {cos:dot,na,nb}; }
+
+function renderStrip(el,vals,kind){
+  let max=0; for(const v of vals) max=Math.max(max,Math.abs(v)); max=max||1;
+  el.innerHTML='';
+  for(const v of vals){
+    const s=document.createElement('span'); const t=Math.abs(v)/max;
+    if(kind==='violet') s.style.background=`rgba(127,119,221,${0.12+t*0.88})`;
+    else { const a=0.10+t*0.90; s.style.background = v>0 ? `rgba(29,158,117,${a})` : `rgba(46,51,66,${0.4+t})`; }
+    el.appendChild(s);
+  }
+}
+
+function renderBlocks(){
+  const el=$('blocks'); el.innerHTML='';
+  for(const b of BLOCKS){ const s=document.createElement('span'); s.style.flex=b.len; s.textContent=b.name; el.appendChild(s); }
+}
+
+function setDial(cos){ const arc=$('dialArc');
+  arc.style.transition='stroke-dashoffset .6s ease, stroke .3s';
+  arc.style.strokeDashoffset=314*(1-Math.max(0,Math.min(1,cos)));
+  $('dialNum').textContent=cos.toFixed(2);
+}
+
+function updateVerdict(cos){
+  const thr=parseFloat($('thr').value), same=cos>=thr;
+  $('dialArc').setAttribute('stroke', same?'#1d9e75':'#d85a30');
+  $('vlabel').textContent = same?'Likely the same work':'Likely a different work';
+  $('vlabel').style.color = same?'#1d9e75':'#d85a30';
+  $('vsub').textContent = same
+    ? 'The two views land close together in descriptor space — viewpoint changed, identity held.'
+    : 'The vectors point in noticeably different directions — below the line you set for a match.';
+  $('scoreline').innerHTML = `cosine <b>${cos.toFixed(4)}</b> &nbsp;vs threshold <b>${thr.toFixed(2)}</b> → gate = <b>${same?'YES':'NO'}</b>`;
+  const gate=$('gateNode'); gate.classList.add('act');
+  gate.textContent = same?'similar record found ✓':'no match → create new ArtID';
+  gate.style.borderColor = same?'#1d9e75':'#d85a30';
+}
+
+function recompute(){
+  if(!emb.A||!emb.B) return;
+  const {cos,na,nb}=cosine(emb.A,emb.B);
+  $('result').classList.add('show');
+  renderStrip($('stripA'),na,'violet');
+  renderStrip($('stripB'),nb,'violet');
+  const prod=new Float32Array(na.length); for(let i=0;i<na.length;i++) prod[i]=na[i]*nb[i];
+  renderStrip($('stripP'),prod,'product');
+  renderBlocks();
+  $('capA').textContent='‖A‖ = 1.00'; $('capB').textContent='‖B‖ = 1.00'; $('capP').textContent='Σ = '+cos.toFixed(3);
+  $('formula').innerHTML =
+    'cos(A,B) = <span class="hl">(A · B)</span> / <span class="hl">(‖A‖ ‖B‖)</span><br>'+
+    '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; = Σ <span class="hl">Â<sub>i</sub> B̂<sub>i</sub></span> &nbsp;(after normalizing each to length 1)<br>'+
+    '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; = <span class="res">'+cos.toFixed(4)+'</span> &nbsp;over '+DIM+' dimensions (hue · sat · val · edges · layout)';
+  setDial(cos); updateVerdict(cos);
+}
+
+async function handleFile(key,file){
+  if(!file||!file.type.startsWith('image/')) return;
+  const slot=$('slot'+key);
+  try{
+    const img=await fileToImage(file);
+    let prev=slot.querySelector('img');
+    if(!prev){ prev=document.createElement('img'); slot.insertBefore(prev,slot.firstChild); }
+    prev.src=img.src;
+    const ph=slot.querySelector('.ph'); if(ph) ph.style.display='none';
+    emb[key]=descriptor(img);
+    setStatus('on','ready');
+    recompute();
+  }catch(e){
+    $('errbox').classList.add('show');
+    $('errbox').innerHTML='<b>Could not read that image.</b> Try a standard JPG or PNG. <span style="color:var(--faint);font-size:12px">'+(e.message||'')+'</span>';
+  }
+}
+
+function wireSlot(key){
+  const slot=$('slot'+key), input=slot.querySelector('input');
+  slot.addEventListener('click',()=>input.click());
+  input.addEventListener('change',e=>{ if(e.target.files[0]) handleFile(key,e.target.files[0]); });
+  slot.addEventListener('dragover',e=>{e.preventDefault(); slot.classList.add('drag');});
+  slot.addEventListener('dragleave',()=>slot.classList.remove('drag'));
+  slot.addEventListener('drop',e=>{e.preventDefault(); slot.classList.remove('drag'); if(e.dataTransfer.files[0]) handleFile(key,e.dataTransfer.files[0]);});
+}
+wireSlot('A'); wireSlot('B');
+
+$('thr').addEventListener('input',e=>{ $('thrv').textContent=parseFloat(e.target.value).toFixed(2);
+  if(emb.A&&emb.B){ const {cos}=cosine(emb.A,emb.B); updateVerdict(cos); } });
+</script>
+</body>
+</html>
