@@ -73,6 +73,31 @@
   .blocks{display:flex; gap:1px; margin-top:8px; font-family:var(--mono); font-size:10px; color:var(--faint)}
   .blocks span{text-align:center; border-top:1px solid var(--line); padding-top:3px}
 
+  .inspector{margin-top:30px; border:1px solid var(--line); border-radius:14px; background:var(--panel); padding:22px; display:none}
+  .inspector.show{display:block}
+  .inspector h2{font-size:14px; font-weight:600; margin:0 0 4px}
+  .inspector p.note{color:var(--muted); font-size:12.5px; margin:0 0 14px; max-width:620px}
+  .ispControls{display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:14px}
+  .itabs{display:flex; gap:8px}
+  .itab{font-family:var(--mono); font-size:12px; padding:5px 11px; border:1px solid var(--line); background:var(--panel2); color:var(--muted); border-radius:7px; cursor:pointer}
+  .itab.on{border-color:var(--violet-soft); color:var(--text)}
+  .ispControls label{display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted)}
+  .ispControls input[type=range]{accent-color:var(--violet); width:120px}
+  .ispBody{display:flex; gap:20px; flex-wrap:wrap}
+  .ispLeft{flex:1 1 300px}
+  .ispRight{flex:1 1 300px; min-width:260px}
+  #inspCanvas{width:100%; max-width:380px; height:auto; border-radius:10px; border:1px solid var(--line); cursor:crosshair; display:block}
+  .ispZoomRow{display:flex; gap:14px; align-items:flex-start; margin-bottom:14px}
+  .pzoom{width:110px; height:110px; image-rendering:pixelated; border-radius:8px; border:1px solid var(--line); flex:0 0 auto; background:var(--panel2)}
+  .pgridWrap{flex:1; min-width:0}
+  .pixelGrid{display:grid; gap:3px}
+  .pcell{aspect-ratio:1; border-radius:4px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    font-family:var(--mono); font-size:11px; line-height:1.18}
+  .flatLabel{display:flex; justify-content:space-between; font-family:var(--mono); font-size:11.5px; color:var(--muted); margin-bottom:5px}
+  .flatVec{font-family:var(--mono); font-size:11.5px; color:var(--text); background:var(--panel2); border:1px solid var(--line);
+    border-radius:8px; padding:10px; max-height:118px; overflow:auto; word-break:break-all; line-height:1.6}
+  .micro{color:var(--faint); font-size:12px; margin:12px 0 0; line-height:1.5}
+
   .flowmap{margin-top:30px; border:1px solid var(--line); border-radius:12px; padding:16px 18px; background:var(--panel)}
   .flowmap h2{font-size:13px; font-weight:600; margin:0 0 10px; color:var(--muted); letter-spacing:.04em; text-transform:uppercase}
   .chain{display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-family:var(--mono); font-size:12px}
@@ -161,6 +186,30 @@
         <span><i style="background:#7f77dd"></i>descriptor magnitude</span>
         <span><i style="background:#1d9e75"></i>dimensions that agree (push score up)</span>
         <span><i style="background:#222633"></i>dimensions that don't</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="inspector" id="inspector">
+    <h2>Inside one patch — pixels to numbers</h2>
+    <p class="note">Hover any square on the image. That tile is just a grid of pixels, and each pixel is three numbers — red, green, blue. Lay them out in a row and you have the raw vector a model starts from, before any learning happens.</p>
+    <div class="ispControls">
+      <div class="itabs">
+        <button class="itab" id="itabA">image A</button>
+        <button class="itab" id="itabB">image B</button>
+      </div>
+      <label>patch grid <input type="range" id="gridRange" min="4" max="16" step="1" value="8"><span id="gridv" class="tv">8</span></label>
+    </div>
+    <div class="ispBody">
+      <div class="ispLeft"><canvas id="inspCanvas"></canvas></div>
+      <div class="ispRight">
+        <div class="ispZoomRow">
+          <canvas id="patchZoom" class="pzoom"></canvas>
+          <div class="pgridWrap"><div class="pixelGrid" id="pixelGrid"></div></div>
+        </div>
+        <div class="flatLabel"><span>flattened patch vector</span><span id="flatMeta"></span></div>
+        <div class="flatVec" id="flatVec"></div>
+        <p class="micro">A real Vision Transformer uses 16×16-pixel patches → 768 numbers each, then a learned projection compresses that into the embedding compared above.</p>
       </div>
     </div>
   </div>
@@ -325,6 +374,7 @@ async function handleFile(key,file){
     prev.src=img.src;
     const ph=slot.querySelector('.ph'); if(ph) ph.style.display='none';
     emb[key]=descriptor(img);
+    setInspImage(key,img);
     setStatus('on','ready');
     recompute();
   }catch(e){
@@ -342,6 +392,97 @@ function wireSlot(key){
   slot.addEventListener('drop',e=>{e.preventDefault(); slot.classList.remove('drag'); if(e.dataTransfer.files[0]) handleFile(key,e.dataTransfer.files[0]);});
 }
 wireSlot('A'); wireSlot('B');
+
+// ---- patch inspector: pixels -> numbers ----
+const insp = { A:null, B:null, cur:null, cols:8, lastCol:0, lastRow:0 };
+const K = 5; // sample resolution per patch (KxK pixels)
+const iCanvas = $('inspCanvas'), iCtx = iCanvas.getContext('2d');
+
+function setInspImage(key,img){
+  const maxW=460, scale=Math.min(1, maxW/img.naturalWidth);
+  const w=Math.max(1,Math.round(img.naturalWidth*scale)), h=Math.max(1,Math.round(img.naturalHeight*scale));
+  const c=document.createElement('canvas'); c.width=w; c.height=h;
+  c.getContext('2d').drawImage(img,0,0,w,h);
+  insp[key]={c,w,h};
+  if(!insp.cur) insp.cur=key;
+  $('inspector').classList.add('show');
+  syncTabs();
+  insp.lastCol=0; insp.lastRow=0;
+  drawInsp(0,0); inspectCell(0,0);
+}
+
+function syncTabs(){
+  for(const k of ['A','B']){
+    const t=$('itab'+k);
+    t.style.display = insp[k] ? 'inline-block':'none';
+    t.classList.toggle('on', insp.cur===k);
+  }
+}
+
+function gridDims(src){
+  const cols=insp.cols;
+  const rows=Math.max(1, Math.round(cols*src.h/src.w));
+  return {cols, rows, cw:src.w/cols, ch:src.h/rows};
+}
+
+function drawInsp(hc,hr){
+  const src=insp[insp.cur]; if(!src) return;
+  iCanvas.width=src.w; iCanvas.height=src.h;
+  iCtx.drawImage(src.c,0,0);
+  const {cols,rows,cw,ch}=gridDims(src);
+  iCtx.strokeStyle='rgba(232,228,216,0.16)'; iCtx.lineWidth=1;
+  for(let c=1;c<cols;c++){iCtx.beginPath();iCtx.moveTo(c*cw,0);iCtx.lineTo(c*cw,src.h);iCtx.stroke();}
+  for(let r=1;r<rows;r++){iCtx.beginPath();iCtx.moveTo(0,r*ch);iCtx.lineTo(src.w,r*ch);iCtx.stroke();}
+  if(hc!=null){ iCtx.strokeStyle='#7f77dd'; iCtx.lineWidth=3; iCtx.strokeRect(hc*cw,hr*ch,cw,ch); }
+}
+
+function inspectCell(col,row){
+  const src=insp[insp.cur]; if(!src) return;
+  const {cw,ch}=gridDims(src);
+  const tiny=document.createElement('canvas'); tiny.width=K; tiny.height=K;
+  const tctx=tiny.getContext('2d'); tctx.imageSmoothingEnabled=true;
+  tctx.drawImage(src.c, col*cw, row*ch, cw, ch, 0,0,K,K);
+  const id=tctx.getImageData(0,0,K,K), px=id.data;
+
+  const z=$('patchZoom'); z.width=K; z.height=K; z.getContext('2d').putImageData(id,0,0);
+
+  const grid=$('pixelGrid'); grid.style.gridTemplateColumns=`repeat(${K},1fr)`; grid.innerHTML='';
+  const nums=[];
+  for(let i=0;i<K*K;i++){
+    const r=px[i*4], g=px[i*4+1], b=px[i*4+2];
+    nums.push(r,g,b);
+    const cell=document.createElement('div'); cell.className='pcell';
+    cell.style.background=`rgb(${r},${g},${b})`;
+    cell.style.color = (0.299*r+0.587*g+0.114*b) < 140 ? '#fff' : '#14161d';
+    cell.innerHTML=`<span>${r}</span><span>${g}</span><span>${b}</span>`;
+    grid.appendChild(cell);
+  }
+  $('flatVec').textContent='[ '+nums.join(', ')+' ]';
+  $('flatMeta').textContent=`${K}×${K}×3 = ${nums.length} numbers`;
+}
+
+iCanvas.addEventListener('mousemove',e=>{
+  const src=insp[insp.cur]; if(!src) return;
+  const rect=iCanvas.getBoundingClientRect();
+  const {cols,rows,cw,ch}=gridDims(src);
+  const x=(e.clientX-rect.left)/rect.width*src.w, y=(e.clientY-rect.top)/rect.height*src.h;
+  const col=Math.min(cols-1,Math.max(0,Math.floor(x/cw))), rowi=Math.min(rows-1,Math.max(0,Math.floor(y/ch)));
+  insp.lastCol=col; insp.lastRow=rowi;
+  drawInsp(col,rowi); inspectCell(col,rowi);
+});
+iCanvas.addEventListener('mouseleave',()=>drawInsp(insp.lastCol,insp.lastRow));
+
+for(const k of ['A','B']) $('itab'+k).addEventListener('click',()=>{
+  if(!insp[k]) return; insp.cur=k; syncTabs(); insp.lastCol=0; insp.lastRow=0; drawInsp(0,0); inspectCell(0,0);
+});
+
+$('gridRange').addEventListener('input',e=>{
+  insp.cols=parseInt(e.target.value,10); $('gridv').textContent=e.target.value;
+  const src=insp[insp.cur]; if(!src) return;
+  const {cols,rows}=gridDims(src);
+  insp.lastCol=Math.min(insp.lastCol,cols-1); insp.lastRow=Math.min(insp.lastRow,rows-1);
+  drawInsp(insp.lastCol,insp.lastRow); inspectCell(insp.lastCol,insp.lastRow);
+});
 
 $('thr').addEventListener('input',e=>{ $('thrv').textContent=parseFloat(e.target.value).toFixed(2);
   if(emb.A&&emb.B){ const {cos}=cosine(emb.A,emb.B); updateVerdict(cos); } });
